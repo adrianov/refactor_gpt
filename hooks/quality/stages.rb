@@ -43,7 +43,9 @@ module Quality
       log_action('boot', chain: chain, stage: stage || 'formal', files: files.size)
       return [files, chain, stage, saved] if chain
 
-      unset_review_flags
+      # Fresh turn only resets scatter footprint counting. VERIFY/scatter/schema
+      # flags stay until clear_stage (commit) or formal lint re-arm — clearing
+      # them here re-emitted VERIFY whenever chain detection flapped false.
       clear_scatter_count
       [files, chain, 'formal', []]
     end
@@ -98,14 +100,15 @@ module Quality
     end
     def followup_chain?
       return true if @input['loop_count'].to_i != 0
+      # Pending is written when we emit a follow-up and cleared only on
+      # clear_stage / stall. Trust it even when the transcript has not yet
+      # recorded the injected user turn (omp often omits loop_count; compaction
+      # or a stop before jsonl flush used to flip chain false and re-arm VERIFY).
+      return true if File.file?(pending_file)
 
-      # Scan recent user texts, not just the last one: a mid-turn user interjection
-      # pushes the delivered followup out of last position, which used to reset the
-      # chain (unset review flags) and re-emit the same advisory every turn.
-      pending = File.file?(pending_file) ? File.readlines(pending_file)[0].to_s[0, 120] : ''
-      recent_user_texts.any? do |text|
-        (!pending.empty? && text.include?(pending)) || text.match?(FOLLOWUP_RE)
-      end
+      # Fallback: recent user texts still match a prior follow-up after pending
+      # was cleared (e.g. stall), so mid-turn interjections do not look fresh.
+      recent_user_texts.any? { |text| text.match?(FOLLOWUP_RE) }
     end
   end
 end

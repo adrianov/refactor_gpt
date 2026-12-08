@@ -17,6 +17,9 @@
 # 3. Review: completion check and scatter (once per cycle; reset if formal
 #    complains). Re-emit is skipped when the edited-module count is unchanged
 #    since the last scatter. schema.rb: once per cycle; own-repo remotes exempt.
+#    Follow-up chain stays armed while stop-pending-* exists (transcript lag /
+#    missing omp loop_count must not clear VERIFY flags and re-emit). A stalled
+#    identical follow-up keeps those flags so the next stop can fall through.
 # 4. Document: wording for new .md files only, once, right before commit.
 #    Edits to existing .md skip this stage. Markdown-only edits continue to
 #    commit. A full cycle restart can reach this stage again.
@@ -168,10 +171,9 @@ class QualityHook
   # turn before the agent can act), resending the same message loops forever.
   # Trips mid-chain only; FOLLOWUP_REPEATS deliveries get through, then the
   # cycle is dropped silently for the agent to resume with the next user input.
-  # Chain state comes from followup_chain? (loop_count flag, stored-pending
-  # match, or FOLLOWUP_RE): omp never sets Cursor's stop_hook_active, so
-  # gating on loop_count alone left this permanently disarmed under omp and
-  # an idle provider loop re-emitted one identical message 27 times.
+  # Chain state comes from followup_chain? (loop_count, pending file, or
+  # FOLLOWUP_RE): omp often omits loop_count, so pending/transcript keep the
+  # breaker armed; without that an idle provider loop re-emitted 27 times.
   def stalled_repeat?(msg)
     return false unless @input['loop_count'].to_i != 0 || followup_chain?
 
@@ -188,7 +190,14 @@ class QualityHook
   def stalled_followup(msg)
     _, count = load_repeat
     log_action('followup_stalled', repeats: count, head: msg[0, 80])
-    clear_stage
+    # Drop stage/pending/repeat so the chain can advance, but keep
+    # VERIFY/scatter/schema flags — clear_stage used to wipe them and the next
+    # stop re-armed the same advisory (often right after repeats=N stall).
+    begin
+      [stage_file, pending_file].each { |f| File.delete(f) if File.file?(f) }
+    rescue StandardError
+      nil
+    end
     clear_repeat
     empty
     throw :stalled
