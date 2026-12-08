@@ -19,7 +19,8 @@
 #    since the last scatter. schema.rb: once per cycle; own-repo remotes exempt.
 #    Follow-up chain stays armed while stop-pending-* exists (transcript lag /
 #    missing omp loop_count must not clear VERIFY flags and re-emit). A stalled
-#    identical follow-up keeps those flags so the next stop can fall through.
+#    identical follow-up, or a nil commit while porcelain dirt remains, keeps
+#    those flags so the next stop can fall through instead of re-looping.
 # 4. Document: wording for new .md files only, once, right before commit.
 #    Edits to existing .md skip this stage. Markdown-only edits continue to
 #    commit. A full cycle restart can reach this stage again.
@@ -193,12 +194,7 @@ class QualityHook
     # Drop stage/pending/repeat so the chain can advance, but keep
     # VERIFY/scatter/schema flags — clear_stage used to wipe them and the next
     # stop re-armed the same advisory (often right after repeats=N stall).
-    begin
-      [stage_file, pending_file].each { |f| File.delete(f) if File.file?(f) }
-    rescue StandardError
-      nil
-    end
-    clear_repeat
+    end_chain_keep_flags
     empty
     throw :stalled
   end

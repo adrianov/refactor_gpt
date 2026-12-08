@@ -47,11 +47,21 @@ module Quality
       FileUtils.mkdir_p(STATE)
       File.write(stage_file, ([name] + Array(files)).join("\n") + "\n")
     end
-    def clear_stage
+    def clear_chain_markers
       [stage_file, pending_file].each { |f| File.delete(f) if File.file?(f) }
-      unset_review_flags
     rescue StandardError
       nil
+    end
+    def clear_stage
+      clear_chain_markers
+      unset_review_flags
+    end
+    # Drop chain markers only. Keeps VERIFY/scatter/schema so a later stop with
+    # the same leftover dirt does not re-arm those advisories (noop commit and
+    # stall share this path).
+    def end_chain_keep_flags
+      clear_chain_markers
+      clear_repeat
     end
     # Repeat marker ("digest\ncount"): consecutive deliveries of an identical
     # followup message; quality.rb trips the no-progress breaker on it.

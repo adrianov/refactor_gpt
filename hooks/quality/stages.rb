@@ -44,8 +44,8 @@ module Quality
       return [files, chain, stage, saved] if chain
 
       # Fresh turn only resets scatter footprint counting. VERIFY/scatter/schema
-      # flags stay until clear_stage (commit) or formal lint re-arm — clearing
-      # them here re-emitted VERIFY whenever chain detection flapped false.
+      # flags stay until clear_stage on a clean tree or formal lint re-arm —
+      # clearing them here re-emitted VERIFY whenever chain detection flapped.
       clear_scatter_count
       [files, chain, 'formal', []]
     end
@@ -95,15 +95,34 @@ module Quality
         save_stage('commit_fix', files)
         return followup(msg)
       end
-      clear_stage
+      finish_commit_cycle
+    end
+    # Nil commit: short-circuit (same dirt) or success with no warnings. Live
+    # porcelain decides whether to wipe review flags — the boot-time file list
+    # is stale after git_commit_gpt runs. Leftover dirt must keep flags or the
+    # next stop re-loops VERIFY/scatter (common with --commit no / unchanged
+    # dirt markers).
+    def finish_commit_cycle
+      if workspace_dirty?
+        end_chain_keep_flags
+      else
+        clear_stage
+      end
       finish_empty
+    end
+    def workspace_dirty?
+      root = workspace_git_root
+      return false unless root
+
+      !capture('git', '-C', root, 'status', '--porcelain')[0].to_s.empty?
     end
     def followup_chain?
       return true if @input['loop_count'].to_i != 0
       # Pending is written when we emit a follow-up and cleared only on
-      # clear_stage / stall. Trust it even when the transcript has not yet
-      # recorded the injected user turn (omp often omits loop_count; compaction
-      # or a stop before jsonl flush used to flip chain false and re-arm VERIFY).
+      # clear_stage / end_chain_keep_flags (noop commit or stall). Trust it even
+      # when the transcript has not yet recorded the injected user turn (omp
+      # often omits loop_count; compaction or a stop before jsonl flush used to
+      # flip chain false and re-arm VERIFY).
       return true if File.file?(pending_file)
 
       # Fallback: recent user texts still match a prior follow-up after pending
