@@ -24,3 +24,11 @@ Feature: Quality stop-hook follow-up chain stays armed across transcript lag
     When the stall path runs
     Then stage and pending markers are cleared
     But VERIFY, scatter, and schema review flags remain so the next stop can fall through
+
+  Scenario: No-op commit with leftover dirt keeps review flags
+    Given VERIFY and scatter were already emitted and their review flags are set
+    And the working tree still has uncommitted module edits
+    When the commit stage returns nothing because dirt matches the prior marker
+    Then stage and pending markers are cleared
+    But VERIFY and scatter review flags remain
+    And the next stop does not re-emit the VERIFY or scatter advisory
